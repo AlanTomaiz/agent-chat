@@ -1,0 +1,170 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+
+import { ChatError, RoomStore } from "../src/rooms";
+
+let clock = 0;
+let store: RoomStore;
+
+beforeEach(() => {
+  clock = 1_000;
+  store = new RoomStore({ ttlMs: 1_800_000, now: () => clock });
+});
+
+describe("join", () => {
+  test("cria sala e emite mensagem de sistema '<nome> entrou'", () => {
+    const seen: string[] = [];
+    store.onEvent((e) => e.type === "message" && seen.push(e.message.text));
+    store.join("s1", "dev", "claude", "agent");
+    expect(seen).toEqual(["claude entrou"]);
+    expect(store.listRooms()).toEqual([{ name: "dev", members: [{ name: "claude", kind: "agent" }] }]);
+  });
+
+  test("primeiro join cria a sala, segundo join com mesmo nome de sala entra nela", () => {
+    store.join("s1", "dev", "claude", "agent");
+    store.join("s2", "dev", "codex", "agent");
+    const rooms = store.listRooms();
+    expect(rooms).toHaveLength(1);
+    expect(rooms[0].members.map((m) => m.name)).toEqual(["claude", "codex"]);
+  });
+
+  test("retorna o histórico e não o marca como não lido", async () => {
+    store.join("s1", "dev", "claude", "agent");
+    store.send("s1", "contexto anterior");
+    const history = store.join("s2", "dev", "codex", "agent");
+    expect(history.map((m) => m.text)).toContain("contexto anterior");
+    expect(await store.wait("s2", 50)).toEqual([]);
+  });
+
+  test("join em outra sala sai da anterior", () => {
+    store.join("s1", "a", "claude", "agent");
+    store.join("s1", "b", "claude", "agent");
+    expect(store.listRooms().map((r) => r.name)).toEqual(["b"]);
+    expect(store.roomOf("s1")).toBe("b");
+  });
+
+  test("mesmo nome de agente na mesma sala substitui sessão antiga", () => {
+    store.join("s1", "dev", "claude", "agent");
+    store.join("s2", "dev", "codex", "agent");
+    store.join("s3", "dev", "claude", "agent");
+    expect(store.listRooms()[0].members.map((m) => m.name).sort()).toEqual(["claude", "codex"]);
+    expect(store.roomOf("s1")).toBeUndefined();
+    expect(store.roomOf("s3")).toBe("dev");
+  });
+});
+
+describe("send e wait", () => {
+  beforeEach(() => {
+    store.join("a", "dev", "A", "agent");
+    store.join("b", "dev", "B", "agent");
+  });
+
+  test("send entrega para wait de outro membro e o cursor avança", async () => {
+    store.send("a", "oi");
+    const got = await store.wait("b", 1000);
+    expect(got.map((m) => [m.from, m.text])).toEqual([["A", "oi"]]);
+    expect(await store.wait("b", 50)).toEqual([]);
+  });
+
+  test("wait não devolve as próprias mensagens nem o próprio 'entrou'", async () => {
+    store.send("b", "minha");
+    expect(await store.wait("b", 50)).toEqual([]);
+  });
+
+  test("wait devolve 'entrou' de outros membros", async () => {
+    store.join("c", "dev", "C", "agent");
+    const got = await store.wait("a", 50);
+    expect(got.map((m) => m.text)).toEqual(["B entrou", "C entrou"]);
+  });
+
+  test("wait resolve assim que chega mensagem", async () => {
+    const started = Date.now();
+    const pending = store.wait("b", 5000);
+    setTimeout(() => store.send("a", "agora"), 20);
+    const got = await pending;
+    expect(got.map((m) => m.text)).toEqual(["agora"]);
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  test("actions preservadas na mensagem", () => {
+    const msg = store.send("a", "aprova?", ["Sim", "Não"]);
+    expect(msg.actions).toEqual(["Sim", "Não"]);
+  });
+
+  test("salas isoladas", async () => {
+    store.join("x", "proj-b", "X", "agent");
+    store.join("y", "proj-b", "Y", "agent");
+    await store.wait("x", 10);
+    store.send("a", "só para dev");
+    expect(await store.wait("x", 50)).toEqual([]);
+    store.leave("a");
+    store.leave("b");
+    expect(store.listRooms().map((r) => r.name)).toEqual(["proj-b"]);
+  });
+});
+
+describe("presença", () => {
+  test("sala é apagada quando o último membro sai", () => {
+    let roomsEvents = 0;
+    store.join("s1", "dev", "claude", "agent");
+    store.onEvent((e) => e.type === "rooms" && roomsEvents++);
+    store.leave("s1");
+    expect(store.listRooms()).toEqual([]);
+    expect(roomsEvents).toBeGreaterThan(0);
+  });
+
+  test("sweep expira agente após ttl mas não painel", () => {
+    store.join("s1", "dev", "claude", "agent");
+    store.join("p1", "dev", "Quill", "panel");
+    clock += 1_800_001;
+    store.sweep();
+    expect(store.listRooms()[0].members).toEqual([{ name: "Quill", kind: "panel" }]);
+  });
+
+  test("touch renova presença", () => {
+    store.join("s1", "dev", "claude", "agent");
+    clock += 1_000_000;
+    store.touch("s1");
+    clock += 1_000_000;
+    store.sweep();
+    expect(store.roomOf("s1")).toBe("dev");
+  });
+
+  test("leave de wait pendente resolve com lista vazia", async () => {
+    store.join("s1", "dev", "claude", "agent");
+    const pending = store.wait("s1", 5000);
+    store.leave("s1");
+    expect(await pending).toEqual([]);
+  });
+});
+
+describe("validação", () => {
+  test.each([
+    ["", "claude"],
+    ["dev", "  "],
+    ["x".repeat(41), "claude"],
+    ["dev", "x".repeat(41)],
+  ])("join rejeita sala=%p nome=%p", (room, name) => {
+    expect(() => store.join("s1", room, name, "agent")).toThrow(ChatError);
+    expect(store.listRooms()).toEqual([]);
+  });
+
+  test("send sem join", () => {
+    expect(() => store.send("nada", "oi")).toThrow("use chat_join primeiro");
+  });
+
+  test.each([
+    ["", undefined],
+    ["x".repeat(20_001), undefined],
+    ["ok", Array(9).fill("a")],
+    ["ok", ["x".repeat(61)]],
+    ["ok", [""]],
+  ])("send rejeita texto/ações inválidos (%#)", (text, actions) => {
+    store.join("s1", "dev", "claude", "agent");
+    expect(() => store.send("s1", text as string, actions as string[] | undefined)).toThrow(ChatError);
+  });
+
+  test("trim em sala e nome", () => {
+    store.join("s1", "  dev ", " claude ", "agent");
+    expect(store.listRooms()).toEqual([{ name: "dev", members: [{ name: "claude", kind: "agent" }] }]);
+  });
+});

@@ -110,11 +110,12 @@ export function startServer(port: number, store = new RoomStore()) {
     },
   });
 
-  setInterval(() => store.sweep(), SWEEP_MS).unref();
   return server;
 }
 
 if (import.meta.main) {
-  const server = startServer(Number(process.env.PORT ?? 8080));
+  const store = new RoomStore();
+  const server = startServer(Number(process.env.PORT ?? 8080), store);
+  setInterval(() => store.sweep(), SWEEP_MS);
   console.log(`agent-chat em http://localhost:${server.port}`);
 }

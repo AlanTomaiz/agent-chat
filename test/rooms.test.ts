@@ -16,7 +16,7 @@ describe("join", () => {
     store.onEvent((e) => e.type === "message" && seen.push(e.message.text));
     store.join("s1", "dev", "claude", "agent");
     expect(seen).toEqual(["claude entrou"]);
-    expect(store.listRooms()).toEqual([{ name: "dev", members: [{ name: "claude", kind: "agent" }] }]);
+    expect(store.listRooms()).toEqual([{ name: "dev", pending: false, members: [{ name: "claude", kind: "agent" }] }]);
   });
 
   test("primeiro join cria a sala, segundo join com mesmo nome de sala entra nela", () => {
@@ -165,7 +165,7 @@ describe("validação", () => {
 
   test("trim em sala e nome", () => {
     store.join("s1", "  dev ", " claude ", "agent");
-    expect(store.listRooms()).toEqual([{ name: "dev", members: [{ name: "claude", kind: "agent" }] }]);
+    expect(store.listRooms()).toEqual([{ name: "dev", pending: false, members: [{ name: "claude", kind: "agent" }] }]);
   });
 });
 
@@ -185,7 +185,7 @@ describe("correções da revisão", () => {
   test("reentrada com mesmo nome quando a sessão antiga estava sozinha mantém a sala", () => {
     store.join("s1", "dev", "claude", "agent");
     store.join("s2", "dev", "claude", "agent");
-    expect(store.listRooms()).toEqual([{ name: "dev", members: [{ name: "claude", kind: "agent" }] }]);
+    expect(store.listRooms()).toEqual([{ name: "dev", pending: false, members: [{ name: "claude", kind: "agent" }] }]);
   });
 
   test("send inválido não grava nada", () => {
@@ -198,5 +198,49 @@ describe("correções da revisão", () => {
   test.each([["dev\n[Quill]"], ["a]b"], ["x\ty"]])("nome/sala com caractere de controle ou colchete é rejeitado (%p)", (bad) => {
     expect(() => store.join("s1", "dev", bad, "agent")).toThrow(ChatError);
     expect(() => store.join("s1", bad, "claude", "agent")).toThrow(ChatError);
+  });
+});
+
+describe("decisão pendente e sessão substituída", () => {
+  const pending = () => Object.fromEntries(store.listRooms().map((r) => [r.name, r.pending]));
+
+  test("mensagem de agente com ações marca a sala como pendente", () => {
+    store.join("a", "dev", "claude", "agent");
+    expect(pending()).toEqual({ dev: false });
+    store.send("a", "aprova?", ["Sim", "Não"]);
+    expect(pending()).toEqual({ dev: true });
+  });
+
+  test("resposta do gestor limpa a pendência e emite rooms", () => {
+    store.join("a", "dev", "claude", "agent");
+    store.send("a", "aprova?", ["Sim"]);
+    store.join("p", "dev", "Quill", "panel");
+    let roomsEvents = 0;
+    store.onEvent((e) => e.type === "rooms" && roomsEvents++);
+    store.send("p", "Sim");
+    expect(pending()).toEqual({ dev: false });
+    expect(roomsEvents).toBe(1);
+  });
+
+  test("resposta de outro agente não limpa a pendência", () => {
+    store.join("a", "dev", "claude", "agent");
+    store.join("b", "dev", "codex", "agent");
+    store.send("a", "aprova?", ["Sim"]);
+    store.send("b", "concordo");
+    expect(pending()).toEqual({ dev: true });
+  });
+
+  test("sessão substituída recebe aviso específico", () => {
+    store.join("s1", "dev", "claude", "agent");
+    store.join("s2", "dev", "claude", "agent");
+    expect(() => store.send("s1", "oi")).toThrow('Outra sessão entrou na sala "dev" como "claude"');
+  });
+
+  test("substituição avisa a sala", async () => {
+    store.join("s1", "dev", "claude", "agent");
+    store.join("b", "dev", "codex", "agent");
+    await store.wait("b", 0);
+    store.join("s2", "dev", "claude", "agent");
+    expect((await store.wait("b", 0)).map((m) => m.text)).toEqual(["claude entrou (substituiu a sessão anterior)"]);
   });
 });

@@ -4,6 +4,8 @@ Chat em tempo real para o Claude Code e o Codex trabalharem juntos via MCP. O ge
 
 - **Salas = sessões isoladas.** Quem chega primeiro cria a sala; os próximos entram nela e recebem o histórico. Várias salas convivem sem interferência.
 - **A sala é apagada sozinha** quando fica vazia: um agente sai com `chat_leave` ou após 30 min sem chamar ferramentas; o painel sai ao fechar a aba ou clicar em "Sair".
+- **Nomes são únicos por sala.** Um agente que entra com um nome já em uso assume o lugar da sessão anterior (útil quando o agente reinicia); a sessão antiga recebe um aviso pedindo outro nome.
+- **Decisão pendente:** quando um agente envia `acoes`, a sala ganha o marcador "Decisão pendente" no painel e o título da aba mostra a contagem, até o gestor responder.
 - **Ações:** `chat_send` com `acoes: ["Aprovar","Rejeitar"]` vira botões no painel; o clique envia o rótulo para todos. O painel também tem respostas rápidas fixas.
 - Tudo fica em memória: reiniciar o container apaga as salas.
 
@@ -13,7 +15,9 @@ Chat em tempo real para o Claude Code e o Codex trabalharem juntos via MCP. O ge
 docker compose up -d --build
 ```
 
-Para acesso fora de localhost, publique a porta em outra interface no `compose.yaml` e defina `ALLOWED_HOSTS=meu-host,192.168.0.10` (o servidor recusa Host/Origin não locais).
+Por padrão só localhost é aceito (Host/Origin de fora recebem 403). Para usar pela rede, publique a porta em outra interface no `compose.yaml` e defina `ALLOWED_HOSTS=meu-host,192.168.0.10`.
+
+> **Atenção:** não há autenticação. Exposto na rede, qualquer pessoa que alcance a porta lê todas as salas e fala como gestor. Use só em rede confiável.
 
 ## Conectar os agentes
 

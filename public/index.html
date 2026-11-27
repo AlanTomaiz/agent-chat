@@ -33,6 +33,8 @@
   #rooms li button { width: 100%; text-align: left; border-color: transparent; background: none; padding: 8px 10px; }
   #rooms li button[aria-current="true"] { background: var(--bg); border-color: var(--edge); }
   #rooms .name { font-weight: 600; }
+  #rooms .pending { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--accent); }
+  #rooms .pending::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
   #rooms .who { color: var(--muted); font-size: 12px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .empty { color: var(--muted); padding: 8px 10px; font-size: 13px; }
   form.join { padding: 12px; border-top: 1px solid var(--line); display: flex; gap: 6px; }
@@ -136,6 +138,8 @@ function send(msg) {
 }
 
 function renderRooms() {
+  const pendingCount = rooms.filter((r) => r.pending).length;
+  document.title = pendingCount ? `(${pendingCount}) agent-chat` : "agent-chat";
   const list = $("rooms");
   list.replaceChildren();
   if (!rooms.length) return list.append(el("li", { className: "empty", textContent: "Nenhuma sala ativa." }));
@@ -143,6 +147,7 @@ function renderRooms() {
     const btn = el("button", { type: "button" },
       el("span", { className: "name", textContent: r.name }),
       el("span", { className: "who", textContent: r.members.map((m) => m.name).join(", ") }));
+    if (r.pending) btn.append(el("span", { className: "pending", textContent: "Decisão pendente" }));
     btn.setAttribute("aria-current", String(r.name === current));
     btn.onclick = () => join(r.name);
     list.append(el("li", {}, btn));

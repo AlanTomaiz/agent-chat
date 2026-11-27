@@ -16,7 +16,7 @@ export class ChatError extends Error {}
 
 type Stored = Message & { by: string };
 type Member = { id: string; room: string; name: string; kind: Kind; lastSeen: number; cursor: number };
-type Room = { members: Set<string>; messages: Stored[] };
+type Room = { members: Set<string>; messages: Stored[]; pending: boolean };
 type Waiter = { resolve: (msgs: Message[]) => void; timer: ReturnType<typeof setTimeout> };
 
 const MAX_NAME = 40;
@@ -49,6 +49,7 @@ export class RoomStore {
   private rooms = new Map<string, Room>();
   private members = new Map<string, Member>();
   private waiters = new Map<string, Waiter>();
+  private replaced = new Map<string, { room: string; name: string }>();
   private listeners: ((e: StoreEvent) => void)[] = [];
   private nextId = 1;
   private ttlMs: number;
@@ -72,15 +73,16 @@ export class RoomStore {
       return this.rooms.get(roomName)!.messages.map(strip);
     }
     if (current) this.leave(memberId);
+    this.replaced.delete(memberId);
 
     let r = this.rooms.get(roomName);
-    if (!r) this.rooms.set(roomName, (r = { members: new Set(), messages: [] }));
+    if (!r) this.rooms.set(roomName, (r = { members: new Set(), messages: [], pending: false }));
     const cursor = r.messages.at(-1)?.id ?? 0;
     this.members.set(memberId, { id: memberId, room: roomName, name: memberName, kind, lastSeen: this.now(), cursor });
     r.members.add(memberId);
-    this.dropDuplicate(memberId, roomName, memberName, kind);
+    const tookOver = this.dropDuplicate(memberId, roomName, memberName, kind);
     const history = r.messages.map(strip);
-    this.post(memberId, `${memberName} entrou`, undefined, true);
+    this.post(memberId, `${memberName} entrou${tookOver ? " (substituiu a sessão anterior)" : ""}`, undefined, true);
     this.emit({ type: "rooms" });
     return history;
   }
@@ -99,7 +101,9 @@ export class RoomStore {
       throw new ChatError(`texto deve ter de 1 a ${MAX_TEXT} caracteres`);
     }
     this.touch(memberId);
-    return this.post(m.id, text, cleanActions(actions), false);
+    const message = this.post(m.id, text, cleanActions(actions), false);
+    this.updatePending(m, message);
+    return message;
   }
 
   wait(memberId: string, timeoutMs: number, signal?: AbortSignal): Promise<Message[]> {
@@ -142,9 +146,10 @@ export class RoomStore {
     return this.members.get(memberId)?.name;
   }
 
-  listRooms(): { name: string; members: { name: string; kind: Kind }[] }[] {
+  listRooms(): { name: string; pending: boolean; members: { name: string; kind: Kind }[] }[] {
     return [...this.rooms].map(([name, r]) => ({
       name,
+      pending: r.pending,
       members: [...r.members].map((id) => {
         const m = this.members.get(id)!;
         return { name: m.name, kind: m.kind };
@@ -154,16 +159,37 @@ export class RoomStore {
 
   private member(memberId: string): Member {
     const m = this.members.get(memberId);
-    if (!m) throw new ChatError("Você não está em nenhuma sala: use chat_join primeiro");
-    return m;
+    if (m) return m;
+    const lost = this.replaced.get(memberId);
+    if (lost) {
+      throw new ChatError(
+        `Outra sessão entrou na sala "${lost.room}" como "${lost.name}". Use outro nome em chat_join; nomes são únicos por sala.`,
+      );
+    }
+    throw new ChatError("Você não está em nenhuma sala: use chat_join primeiro");
   }
 
-  private dropDuplicate(keepId: string, room: string, name: string, kind: Kind): void {
-    if (kind !== "agent") return;
+  // Pendência = último pedido de decisão de um agente ainda sem resposta do gestor.
+  private updatePending(m: Member, message: Message): void {
+    const r = this.rooms.get(m.room)!;
+    const next = m.kind === "agent" ? r.pending || !!message.actions : false;
+    if (next === r.pending) return;
+    r.pending = next;
+    this.emit({ type: "rooms" });
+  }
+
+  private dropDuplicate(keepId: string, room: string, name: string, kind: Kind): boolean {
+    if (kind !== "agent") return false;
+    let found = false;
     for (const id of this.rooms.get(room)!.members) {
       const other = this.members.get(id)!;
-      if (id !== keepId && other.kind === "agent" && other.name === name) this.remove(id);
+      if (id !== keepId && other.kind === "agent" && other.name === name) {
+        this.remove(id);
+        this.replaced.set(id, { room, name });
+        found = true;
+      }
     }
+    return found;
   }
 
   private remove(memberId: string): void {

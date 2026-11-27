@@ -7,25 +7,28 @@
 <link rel="icon" href="data:,">
 <style>
   :root {
-    --bg: #0f1115; --panel: #161a21; --line: #262c36; --text: #d7dce4; --muted: #7d8694;
+    --bg: #0f1115; --panel: #161a21; --line: #262c36; --edge: #606977; --text: #d7dce4; --muted: #7d8694;
     --accent: #e0a458; --accent-ink: #1a1206; --danger: #e06c6c; --ok: #6cc28a;
     font: 14px/1.5 ui-sans-serif, system-ui, "Segoe UI", sans-serif;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; height: 100vh; background: var(--bg); color: var(--text); display: grid; grid-template-columns: 260px 1fr; }
+  body { margin: 0; height: 100vh; height: 100dvh; background: var(--bg); color: var(--text); display: grid; grid-template-columns: 260px minmax(0, 1fr); }
   button, input, textarea { font: inherit; color: inherit; }
-  button { cursor: pointer; border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 6px 10px; }
+  button { cursor: pointer; border: 1px solid var(--edge); background: var(--panel); border-radius: 6px; padding: 6px 10px; }
   button:hover { border-color: var(--accent); }
   button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  input, textarea { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; width: 100%; }
+  input, textarea { background: var(--bg); border: 1px solid var(--edge); border-radius: 6px; padding: 8px 10px; width: 100%; }
+  ::placeholder { color: var(--muted); opacity: 1; }
   aside { border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
   .brand { padding: 14px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px; font-weight: 600; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
-  .dot.on { background: var(--ok); }
+  .conn { padding: 6px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--danger); }
+  .conn.on { color: var(--muted); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); flex: none; }
+  .conn.on .dot { background: var(--ok); }
   .me { margin-left: auto; color: var(--muted); font-weight: 400; font-size: 12px; }
   #rooms { list-style: none; margin: 0; padding: 8px; overflow: auto; flex: 1; }
   #rooms li button { width: 100%; text-align: left; border-color: transparent; background: none; padding: 8px 10px; }
-  #rooms li button[aria-current="true"] { background: var(--bg); border-color: var(--line); }
+  #rooms li button[aria-current="true"] { background: var(--bg); border-color: var(--edge); }
   #rooms .name { font-weight: 600; }
   #rooms .who { color: var(--muted); font-size: 12px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .empty { color: var(--muted); padding: 8px 10px; font-size: 13px; }
@@ -51,17 +54,27 @@
   form.send { display: flex; gap: 8px; align-items: flex-end; }
   form.send textarea { resize: none; min-height: 40px; max-height: 200px; }
   .primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
-  #error { color: var(--danger); font-size: 12px; min-height: 1em; }
+  #error { color: var(--danger); font-size: 13px; padding: 0 18px 12px; }
+  #error:empty { display: none; }
   .placeholder { margin: auto; color: var(--muted); text-align: center; }
   dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 22px; width: min(360px, 90vw); }
   dialog::backdrop { background: #000a; }
   dialog form { display: flex; flex-direction: column; gap: 10px; }
   [hidden] { display: none !important; }
+  @media (max-width: 720px) {
+    body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+    aside { border-right: 0; border-bottom: 1px solid var(--line); }
+    #rooms { display: flex; gap: 6px; overflow-x: auto; flex: none; }
+    #rooms li { flex: none; max-width: 70vw; }
+    form.join { border-top: 0; padding-top: 0; }
+    header, #log, footer { padding-left: 16px; padding-right: 16px; }
+  }
 </style>
 </head>
 <body>
 <aside>
-  <div class="brand"><span class="dot" id="status" title="desconectado"></span>agent-chat<span class="me" id="me"></span></div>
+  <div class="brand">agent-chat<span class="me" id="me"></span></div>
+  <div class="conn" id="status" role="status"><span class="dot" aria-hidden="true"></span><span id="statusText">Conectando…</span></div>
   <ul id="rooms" aria-label="Salas ativas"></ul>
   <form class="join" id="joinForm">
     <input id="roomInput" placeholder="Sala (ex.: projeto-x)" maxlength="40" aria-label="Nome da sala" required>
@@ -74,20 +87,20 @@
     <span id="members"></span>
     <button id="leaveBtn" hidden>Sair</button>
   </header>
-  <div id="log" aria-live="polite"><p class="placeholder">Escolha uma sala ativa ou entre numa nova.</p></div>
+  <div id="log" role="log" aria-live="polite" aria-label="Mensagens da sala"><p class="placeholder">Escolha uma sala ativa ou entre numa nova.</p></div>
   <footer id="composer" hidden>
     <div id="quick"></div>
     <form class="send" id="sendForm">
       <textarea id="text" rows="1" placeholder="Mensagem para todos da sala (Enter envia, Shift+Enter quebra linha)" maxlength="20000" aria-label="Mensagem"></textarea>
       <button class="primary">Enviar</button>
     </form>
-    <div id="error" role="alert"></div>
   </footer>
+  <div id="error" role="alert"></div>
 </main>
-<dialog id="nameDialog">
+<dialog id="nameDialog" aria-labelledby="nameLabel">
   <form method="dialog" id="nameForm">
-    <strong>Seu nome</strong>
-    <input id="nameInput" maxlength="40" required placeholder="Ex.: Quill" aria-label="Seu nome">
+    <label for="nameInput" id="nameLabel"><strong>Seu nome</strong></label>
+    <input id="nameInput" maxlength="40" required placeholder="Ex.: Quill">
     <button class="primary">Continuar</button>
   </form>
 </dialog>
@@ -134,21 +147,21 @@ function renderRooms() {
   $("members").textContent = room ? room.members.map((m) => `${m.name}${m.kind === "panel" ? " (gestor)" : ""}`).join(" · ") : "";
 }
 
-function renderMessage(m) {
+function messageNode(m) {
+  if (m.system) return el("div", { className: "msg system", textContent: m.text });
+  const time = new Date(m.at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const node = el("div", { className: "msg" + (m.from === me ? " mine" : "") },
+    el("div", { className: "meta" }, el("b", { textContent: m.from }), ` · ${time}`),
+    el("div", { className: "body", textContent: m.text }));
+  node.style.setProperty("--c", colorFor(m.from));
+  if (m.actions?.length) node.append(renderActions(m.actions));
+  return node;
+}
+
+function appendMessage(m) {
   const log = $("log");
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
-  if (m.system) {
-    log.append(el("div", { className: "msg system", textContent: m.text }));
-  } else {
-    const time = new Date(m.at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-    const who = el("b", { textContent: m.from });
-    const node = el("div", { className: "msg" + (m.from === me ? " mine" : "") },
-      el("div", { className: "meta" }, who, ` · ${time}`),
-      el("div", { className: "body", textContent: m.text }));
-    node.style.setProperty("--c", colorFor(m.from));
-    if (m.actions?.length) node.append(renderActions(m.actions));
-    log.append(node);
-  }
+  log.append(messageNode(m));
   if (atBottom) log.scrollTop = log.scrollHeight;
 }
 
@@ -170,12 +183,16 @@ function join(room) {
 function showRoom(room, messages) {
   current = room;
   store.set("agent-chat:room", room);
+  $("error").textContent = "";
   $("title").textContent = room;
   $("leaveBtn").hidden = false;
   $("composer").hidden = false;
-  $("log").replaceChildren();
-  messages.forEach(renderMessage);
-  $("log").scrollTop = $("log").scrollHeight;
+  const log = $("log");
+  // Histórico carregado não é anunciado; só mensagens novas.
+  log.setAttribute("aria-live", "off");
+  log.replaceChildren(...messages.map(messageNode));
+  log.scrollTop = log.scrollHeight;
+  setTimeout(() => log.setAttribute("aria-live", "polite"), 0);
   renderRooms();
   $("text").focus();
 }
@@ -190,25 +207,28 @@ function clearRoom() {
   renderRooms();
 }
 
+function setStatus(on) {
+  $("status").classList.toggle("on", on);
+  $("statusText").textContent = on ? "Conectado" : "Sem conexão — reconectando…";
+}
+
 function connect() {
   ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
   ws.onopen = () => {
-    $("status").classList.add("on");
-    $("status").title = "conectado";
+    setStatus(true);
     $("error").textContent = "";
     const last = current || store.get("agent-chat:room");
     if (last && me) join(last);
   };
   ws.onclose = () => {
-    $("status").classList.remove("on");
-    $("status").title = "desconectado";
+    setStatus(false);
     setTimeout(connect, 2000);
   };
   ws.onmessage = (ev) => {
     const msg = JSON.parse(ev.data);
     if (msg.type === "rooms") { rooms = msg.rooms; renderRooms(); }
     else if (msg.type === "history") showRoom(msg.room, msg.messages);
-    else if (msg.type === "message" && msg.message.room === current) renderMessage(msg.message);
+    else if (msg.type === "message" && msg.message.room === current) appendMessage(msg.message);
     else if (msg.type === "error") $("error").textContent = msg.error;
   };
 }

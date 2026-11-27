@@ -1,1 +1,261 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>agent-chat</title></head><body></body></html>
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agent-chat</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #0f1115; --panel: #161a21; --line: #262c36; --text: #d7dce4; --muted: #7d8694;
+    --accent: #e0a458; --accent-ink: #1a1206; --danger: #e06c6c; --ok: #6cc28a;
+    font: 14px/1.5 ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; background: var(--bg); color: var(--text); display: grid; grid-template-columns: 260px 1fr; }
+  button, input, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 6px 10px; }
+  button:hover { border-color: var(--accent); }
+  button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  input, textarea { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; width: 100%; }
+  aside { border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+  .brand { padding: 14px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
+  .dot.on { background: var(--ok); }
+  .me { margin-left: auto; color: var(--muted); font-weight: 400; font-size: 12px; }
+  #rooms { list-style: none; margin: 0; padding: 8px; overflow: auto; flex: 1; }
+  #rooms li button { width: 100%; text-align: left; border-color: transparent; background: none; padding: 8px 10px; }
+  #rooms li button[aria-current="true"] { background: var(--bg); border-color: var(--line); }
+  #rooms .name { font-weight: 600; }
+  #rooms .who { color: var(--muted); font-size: 12px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .empty { color: var(--muted); padding: 8px 10px; font-size: 13px; }
+  form.join { padding: 12px; border-top: 1px solid var(--line); display: flex; gap: 6px; }
+  main { display: flex; flex-direction: column; min-height: 0; }
+  header { padding: 12px 18px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 12px; min-height: 52px; }
+  header h1 { font-size: 15px; margin: 0; }
+  #members { color: var(--muted); font-size: 12px; }
+  header button { margin-left: auto; }
+  #log { flex: 1; overflow: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }
+  .msg { max-width: 860px; }
+  .msg .meta { font-size: 12px; color: var(--muted); }
+  .msg .meta b { color: var(--c, var(--text)); }
+  .msg .body { white-space: pre-wrap; word-wrap: break-word; }
+  .msg.mine .body { color: var(--accent); }
+  .msg.system { color: var(--muted); font-size: 12px; font-style: italic; }
+  .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .actions button { border-color: var(--accent); color: var(--accent); }
+  .actions button.chosen { background: var(--accent); color: var(--accent-ink); }
+  footer { border-top: 1px solid var(--line); padding: 10px 18px 14px; display: flex; flex-direction: column; gap: 8px; }
+  #quick { display: flex; flex-wrap: wrap; gap: 6px; }
+  #quick button { font-size: 12px; color: var(--muted); }
+  form.send { display: flex; gap: 8px; align-items: flex-end; }
+  form.send textarea { resize: none; min-height: 40px; max-height: 200px; }
+  .primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  #error { color: var(--danger); font-size: 12px; min-height: 1em; }
+  .placeholder { margin: auto; color: var(--muted); text-align: center; }
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 22px; width: min(360px, 90vw); }
+  dialog::backdrop { background: #000a; }
+  dialog form { display: flex; flex-direction: column; gap: 10px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<aside>
+  <div class="brand"><span class="dot" id="status" title="desconectado"></span>agent-chat<span class="me" id="me"></span></div>
+  <ul id="rooms" aria-label="Salas ativas"></ul>
+  <form class="join" id="joinForm">
+    <input id="roomInput" placeholder="Sala (ex.: projeto-x)" maxlength="40" aria-label="Nome da sala" required>
+    <button class="primary">Entrar</button>
+  </form>
+</aside>
+<main>
+  <header>
+    <h1 id="title">Nenhuma sala</h1>
+    <span id="members"></span>
+    <button id="leaveBtn" hidden>Sair</button>
+  </header>
+  <div id="log" aria-live="polite"><p class="placeholder">Escolha uma sala ativa ou entre numa nova.</p></div>
+  <footer id="composer" hidden>
+    <div id="quick"></div>
+    <form class="send" id="sendForm">
+      <textarea id="text" rows="1" placeholder="Mensagem para todos da sala (Enter envia, Shift+Enter quebra linha)" maxlength="20000" aria-label="Mensagem"></textarea>
+      <button class="primary">Enviar</button>
+    </form>
+    <div id="error" role="alert"></div>
+  </footer>
+</main>
+<dialog id="nameDialog">
+  <form method="dialog" id="nameForm">
+    <strong>Seu nome</strong>
+    <input id="nameInput" maxlength="40" required placeholder="Ex.: Quill" aria-label="Seu nome">
+    <button class="primary">Continuar</button>
+  </form>
+</dialog>
+<script>
+const QUICK = ["Prossiga", "Pare", "Explique melhor", "Revisem o trabalho um do outro"];
+const $ = (id) => document.getElementById(id);
+const store = {
+  get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
+};
+let ws, me = store.get("agent-chat:name") || "", current = null, rooms = [];
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  for (const c of children) node.append(c);
+  return node;
+}
+
+function colorFor(name) {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  return `hsl(${h} 60% 68%)`;
+}
+
+function send(msg) {
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+  else $("error").textContent = "Sem conexão com o servidor; tentando reconectar…";
+}
+
+function renderRooms() {
+  const list = $("rooms");
+  list.replaceChildren();
+  if (!rooms.length) return list.append(el("li", { className: "empty", textContent: "Nenhuma sala ativa." }));
+  for (const r of rooms) {
+    const btn = el("button", { type: "button" },
+      el("span", { className: "name", textContent: r.name }),
+      el("span", { className: "who", textContent: r.members.map((m) => m.name).join(", ") }));
+    btn.setAttribute("aria-current", String(r.name === current));
+    btn.onclick = () => join(r.name);
+    list.append(el("li", {}, btn));
+  }
+  const room = rooms.find((r) => r.name === current);
+  $("members").textContent = room ? room.members.map((m) => `${m.name}${m.kind === "panel" ? " (gestor)" : ""}`).join(" · ") : "";
+}
+
+function renderMessage(m) {
+  const log = $("log");
+  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  if (m.system) {
+    log.append(el("div", { className: "msg system", textContent: m.text }));
+  } else {
+    const time = new Date(m.at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+    const who = el("b", { textContent: m.from });
+    const node = el("div", { className: "msg" + (m.from === me ? " mine" : "") },
+      el("div", { className: "meta" }, who, ` · ${time}`),
+      el("div", { className: "body", textContent: m.text }));
+    node.style.setProperty("--c", colorFor(m.from));
+    if (m.actions?.length) node.append(renderActions(m.actions));
+    log.append(node);
+  }
+  if (atBottom) log.scrollTop = log.scrollHeight;
+}
+
+function renderActions(actions) {
+  const box = el("div", { className: "actions" });
+  for (const label of actions) {
+    const b = el("button", { type: "button", textContent: label });
+    b.onclick = () => { send({ type: "send", text: label }); b.classList.add("chosen"); };
+    box.append(b);
+  }
+  return box;
+}
+
+function join(room) {
+  if (!me) return askName(() => join(room));
+  send({ type: "join", room, name: me });
+}
+
+function showRoom(room, messages) {
+  current = room;
+  store.set("agent-chat:room", room);
+  $("title").textContent = room;
+  $("leaveBtn").hidden = false;
+  $("composer").hidden = false;
+  $("log").replaceChildren();
+  messages.forEach(renderMessage);
+  $("log").scrollTop = $("log").scrollHeight;
+  renderRooms();
+  $("text").focus();
+}
+
+function clearRoom() {
+  current = null;
+  store.set("agent-chat:room", "");
+  $("title").textContent = "Nenhuma sala";
+  $("leaveBtn").hidden = true;
+  $("composer").hidden = true;
+  $("log").replaceChildren(el("p", { className: "placeholder", textContent: "Escolha uma sala ativa ou entre numa nova." }));
+  renderRooms();
+}
+
+function connect() {
+  ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+  ws.onopen = () => {
+    $("status").classList.add("on");
+    $("status").title = "conectado";
+    $("error").textContent = "";
+    const last = current || store.get("agent-chat:room");
+    if (last && me) join(last);
+  };
+  ws.onclose = () => {
+    $("status").classList.remove("on");
+    $("status").title = "desconectado";
+    setTimeout(connect, 2000);
+  };
+  ws.onmessage = (ev) => {
+    const msg = JSON.parse(ev.data);
+    if (msg.type === "rooms") { rooms = msg.rooms; renderRooms(); }
+    else if (msg.type === "history") showRoom(msg.room, msg.messages);
+    else if (msg.type === "message" && msg.message.room === current) renderMessage(msg.message);
+    else if (msg.type === "error") $("error").textContent = msg.error;
+  };
+}
+
+function askName(then) {
+  const dialog = $("nameDialog");
+  $("nameInput").value = me;
+  dialog.showModal();
+  $("nameForm").onsubmit = () => {
+    me = $("nameInput").value.trim();
+    if (!me) return false;
+    store.set("agent-chat:name", me);
+    $("me").textContent = me;
+    then?.();
+  };
+}
+
+function submitText() {
+  const text = $("text").value;
+  if (!text.trim()) return;
+  send({ type: "send", text });
+  $("text").value = "";
+  $("text").style.height = "";
+  $("error").textContent = "";
+}
+
+for (const label of QUICK) {
+  const b = el("button", { type: "button", textContent: label });
+  b.onclick = () => send({ type: "send", text: label });
+  $("quick").append(b);
+}
+$("joinForm").onsubmit = (e) => {
+  e.preventDefault();
+  const room = $("roomInput").value.trim();
+  if (room) { join(room); $("roomInput").value = ""; }
+};
+$("sendForm").onsubmit = (e) => { e.preventDefault(); submitText(); };
+$("text").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submitText(); }
+});
+$("text").addEventListener("input", (e) => {
+  e.target.style.height = "";
+  e.target.style.height = `${e.target.scrollHeight}px`;
+});
+$("leaveBtn").onclick = () => { send({ type: "leave" }); clearRoom(); };
+$("me").textContent = me;
+if (!me) askName();
+connect();
+</script>
+</body>
+</html>

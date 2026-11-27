@@ -37,9 +37,14 @@ async function serveMcp(req: Request, store: RoomStore): Promise<Response> {
   } catch {
     return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "JSON inválido" } }, { status: 400 });
   }
+  const isInit = body?.method === "initialize";
+  if (!sent && !isInit) {
+    const error = { code: -32600, message: "Mcp-Session-Id ausente: chame initialize primeiro" };
+    return Response.json({ jsonrpc: "2.0", id: body?.id ?? null, error }, { status: 400 });
+  }
   const session = sent ?? crypto.randomUUID();
   const result = await handleMcp(body, session, store);
-  const headers = !sent && body?.method === "initialize" ? { "mcp-session-id": session } : undefined;
+  const headers = !sent ? { "mcp-session-id": session } : undefined;
   return result ? Response.json(result, { headers }) : new Response(null, { status: 202, headers });
 }
 

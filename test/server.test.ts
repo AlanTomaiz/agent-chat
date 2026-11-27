@@ -51,10 +51,20 @@ describe("http", () => {
     expect(((await r.json()) as any).result.serverInfo.name).toBe("agent-chat");
   });
 
-  test("notificação responde 202", async () => {
+  test("requisição sem sessão (exceto initialize) responde 400 e não cria membro", async () => {
     const r = await fetch(`${base}/mcp`, {
       method: "POST",
       headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "chat_join", arguments: { sala: "dev", nome: "x" } } }),
+    });
+    expect(r.status).toBe(400);
+    expect(store.listRooms()).toEqual([]);
+  });
+
+  test("notificação responde 202", async () => {
+    const r = await fetch(`${base}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "mcp-session-id": "s1" },
       body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
     });
     expect(r.status).toBe(202);

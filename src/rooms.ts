@@ -27,6 +27,7 @@ const MAX_ACTION = 60;
 function cleanName(value: unknown, label: string): string {
   const v = typeof value === "string" ? value.trim() : "";
   if (!v || v.length > MAX_NAME) throw new ChatError(`${label} deve ter de 1 a ${MAX_NAME} caracteres`);
+  if (/[\p{Cc}\[\]]/u.test(v)) throw new ChatError(`${label} não pode conter colchetes nem caracteres de controle`);
   return v;
 }
 
@@ -101,12 +102,12 @@ export class RoomStore {
     return this.post(m.id, text, cleanActions(actions), false);
   }
 
-  wait(memberId: string, timeoutMs: number): Promise<Message[]> {
+  wait(memberId: string, timeoutMs: number, signal?: AbortSignal): Promise<Message[]> {
     this.member(memberId);
     this.touch(memberId);
     this.waiters.get(memberId)?.resolve([]);
     const unread = this.takeUnread(memberId);
-    if (unread.length || timeoutMs <= 0) return Promise.resolve(unread);
+    if (unread.length || timeoutMs <= 0 || signal?.aborted) return Promise.resolve(unread);
     return new Promise((resolve) => {
       const done = (msgs: Message[]) => {
         clearTimeout(waiter.timer);
@@ -116,6 +117,8 @@ export class RoomStore {
       };
       const waiter: Waiter = { resolve: done, timer: setTimeout(() => done([]), timeoutMs) };
       this.waiters.set(memberId, waiter);
+      // Cliente desistiu: libera o waiter sem consumir mensagens futuras.
+      signal?.addEventListener("abort", () => done([]), { once: true });
     });
   }
 

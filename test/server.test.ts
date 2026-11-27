@@ -170,3 +170,35 @@ describe("websocket do painel", () => {
     expect(store.listRooms()).toEqual([]);
   });
 });
+
+describe("correções da revisão", () => {
+  test("chat_wait abortado pelo cliente não consome a mensagem seguinte", async () => {
+    await tool("a", "chat_join", { sala: "dev", nome: "A" });
+    await tool("b", "chat_join", { sala: "dev", nome: "B" });
+    await tool("a", "chat_wait", { timeout_s: 0 });
+    const ctrl = new AbortController();
+    const aborted = fetch(`${base}/mcp`, {
+      method: "POST",
+      signal: ctrl.signal,
+      headers: { "content-type": "application/json", "mcp-session-id": "a" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 99, method: "tools/call", params: { name: "chat_wait", arguments: { timeout_s: 5 } } }),
+    }).catch(() => "abortado");
+    await Bun.sleep(50);
+    ctrl.abort();
+    expect(await aborted).toBe("abortado");
+    await Bun.sleep(50);
+    await tool("b", "chat_send", { texto: "mensagem importante" });
+    const r = await tool("a", "chat_wait", { timeout_s: 1 });
+    expect(r.content[0].text).toContain("[B] mensagem importante");
+  });
+
+  test("Origin em outra porta de localhost é recusado", async () => {
+    const r = await mcp("ping", {}, "s1", { origin: "http://localhost:3000" });
+    expect(r.status).toBe(403);
+  });
+
+  test("Origin da própria página é aceito", async () => {
+    const r = await mcp("ping", {}, "s1", { origin: base });
+    expect(r.status).toBe(200);
+  });
+});

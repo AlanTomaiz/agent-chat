@@ -168,3 +168,35 @@ describe("validação", () => {
     expect(store.listRooms()).toEqual([{ name: "dev", members: [{ name: "claude", kind: "agent" }] }]);
   });
 });
+
+describe("correções da revisão", () => {
+  test("wait abortado não consome a mensagem seguinte", async () => {
+    store.join("a", "dev", "A", "agent");
+    store.join("b", "dev", "B", "agent");
+    await store.wait("a", 0);
+    const ctrl = new AbortController();
+    const pending = store.wait("a", 5000, ctrl.signal);
+    ctrl.abort();
+    expect(await pending).toEqual([]);
+    store.send("b", "mensagem importante");
+    expect((await store.wait("a", 50)).map((m) => m.text)).toEqual(["mensagem importante"]);
+  });
+
+  test("reentrada com mesmo nome quando a sessão antiga estava sozinha mantém a sala", () => {
+    store.join("s1", "dev", "claude", "agent");
+    store.join("s2", "dev", "claude", "agent");
+    expect(store.listRooms()).toEqual([{ name: "dev", members: [{ name: "claude", kind: "agent" }] }]);
+  });
+
+  test("send inválido não grava nada", () => {
+    store.join("s1", "dev", "claude", "agent");
+    const before = store.join("s2", "dev", "codex", "agent").length;
+    expect(() => store.send("s1", "ok", ["x".repeat(61)])).toThrow(ChatError);
+    expect(store.join("s3", "dev", "outro", "agent").length).toBe(before + 1);
+  });
+
+  test.each([["dev\n[Quill]"], ["a]b"], ["x\ty"]])("nome/sala com caractere de controle ou colchete é rejeitado (%p)", (bad) => {
+    expect(() => store.join("s1", "dev", bad, "agent")).toThrow(ChatError);
+    expect(() => store.join("s1", bad, "claude", "agent")).toThrow(ChatError);
+  });
+});

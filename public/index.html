@@ -113,8 +113,9 @@ function colorFor(name) {
 }
 
 function send(msg) {
-  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
-  else $("error").textContent = "Sem conexão com o servidor; tentando reconectar…";
+  if (ws?.readyState === WebSocket.OPEN) { ws.send(JSON.stringify(msg)); return true; }
+  $("error").textContent = "Sem conexão com o servidor; tentando reconectar…";
+  return false;
 }
 
 function renderRooms() {
@@ -155,7 +156,7 @@ function renderActions(actions) {
   const box = el("div", { className: "actions" });
   for (const label of actions) {
     const b = el("button", { type: "button", textContent: label });
-    b.onclick = () => { send({ type: "send", text: label }); b.classList.add("chosen"); };
+    b.onclick = () => { if (send({ type: "send", text: label })) b.classList.add("chosen"); };
     box.append(b);
   }
   return box;
@@ -227,8 +228,7 @@ function askName(then) {
 
 function submitText() {
   const text = $("text").value;
-  if (!text.trim()) return;
-  send({ type: "send", text });
+  if (!text.trim() || !send({ type: "send", text })) return;
   $("text").value = "";
   $("text").style.height = "";
   $("error").textContent = "";

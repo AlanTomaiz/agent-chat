@@ -3,6 +3,7 @@ import { ChatError, type Message, type RoomStore } from "./rooms";
 const PROTOCOL = "2025-06-18";
 const MAX_WAIT_S = 50;
 const DEFAULT_WAIT_S = 45;
+const JOIN_HISTORY = 30;
 
 const INSTRUCTIONS = [
   "Chat compartilhado entre agentes (Claude Code, Codex) e o gestor humano.",
@@ -48,16 +49,19 @@ type Rpc = { jsonrpc?: string; id?: string | number; method?: string; params?: a
 
 export function formatMessage(m: Message): string {
   const actions = m.actions?.length ? `\n(ações: ${m.actions.join(" | ")})` : "";
-  return `[${m.from}] ${m.text}${actions}`;
+  return `[${m.from}] ${m.text.replace(/\n/g, "\n    ")}${actions}`;
 }
 
-async function runTool(name: string, args: any, session: string, store: RoomStore): Promise<string> {
+async function runTool(name: string, args: any, session: string, store: RoomStore, signal?: AbortSignal): Promise<string> {
   switch (name) {
     case "chat_join": {
       const history = store.join(session, args.sala, args.nome, "agent");
       const room = store.listRooms().find((r) => r.name === store.roomOf(session))!;
       const members = room.members.map((m) => `${m.name} (${m.kind === "agent" ? "agente" : "gestor"})`).join(", ");
-      const past = history.length ? history.map(formatMessage).join("\n") : "(vazio)";
+      const omitted = Math.max(history.length - JOIN_HISTORY, 0);
+      const recent = history.slice(omitted).map(formatMessage);
+      if (omitted) recent.unshift(`(${omitted} mensagens anteriores omitidas)`);
+      const past = recent.length ? recent.join("\n") : "(vazio)";
       return `Você entrou na sala "${room.name}" como ${store.nameOf(session)}.\nMembros: ${members}\nHistórico:\n${past}`;
     }
     case "chat_send":
@@ -65,7 +69,7 @@ async function runTool(name: string, args: any, session: string, store: RoomStor
       return "Enviado.";
     case "chat_wait": {
       const s = Math.min(Math.max(Number(args.timeout_s ?? DEFAULT_WAIT_S) || 0, 0), MAX_WAIT_S);
-      const msgs = await store.wait(session, s * 1000);
+      const msgs = await store.wait(session, s * 1000, signal);
       return msgs.length ? msgs.map(formatMessage).join("\n") : "Nenhuma mensagem nova. Chame chat_wait de novo.";
     }
     case "chat_leave":
@@ -76,7 +80,12 @@ async function runTool(name: string, args: any, session: string, store: RoomStor
   }
 }
 
-export async function handleMcp(msg: unknown, sessionId: string, store: RoomStore): Promise<object | null> {
+export async function handleMcp(
+  msg: unknown,
+  sessionId: string,
+  store: RoomStore,
+  signal?: AbortSignal,
+): Promise<object | null> {
   const { id, method, params } = (msg ?? {}) as Rpc;
   if (id === undefined) return null;
   const ok = (result: object) => ({ jsonrpc: "2.0", id, result });
@@ -95,7 +104,7 @@ export async function handleMcp(msg: unknown, sessionId: string, store: RoomStor
     case "tools/call": {
       store.touch(sessionId);
       try {
-        const text = await runTool(params?.name, params?.arguments ?? {}, sessionId, store);
+        const text = await runTool(params?.name, params?.arguments ?? {}, sessionId, store, signal);
         return ok({ content: [{ type: "text", text }] });
       } catch (e) {
         if (!(e instanceof ChatError)) throw e;

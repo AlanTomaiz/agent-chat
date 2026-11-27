@@ -18,10 +18,11 @@ function hostname(value: string): string {
   }
 }
 
-// Bloqueia sites de terceiros e DNS rebinding: só aceita Host/Origin locais.
+// Bloqueia sites de terceiros e DNS rebinding: Host local e Origin (se houver) da própria página.
 function isTrusted(req: Request): boolean {
+  const host = req.headers.get("host") ?? "";
   const origin = req.headers.get("origin");
-  return LOCAL_HOSTS.has(hostname(req.headers.get("host") ?? "")) && (!origin || LOCAL_HOSTS.has(hostname(origin)));
+  return LOCAL_HOSTS.has(hostname(host)) && (!origin || origin === `http://${host}` || origin === `https://${host}`);
 }
 
 async function serveMcp(req: Request, store: RoomStore): Promise<Response> {
@@ -43,7 +44,7 @@ async function serveMcp(req: Request, store: RoomStore): Promise<Response> {
     return Response.json({ jsonrpc: "2.0", id: body?.id ?? null, error }, { status: 400 });
   }
   const session = sent ?? crypto.randomUUID();
-  const result = await handleMcp(body, session, store);
+  const result = await handleMcp(body, session, store, req.signal);
   const headers = !sent ? { "mcp-session-id": session } : undefined;
   return result ? Response.json(result, { headers }) : new Response(null, { status: 202, headers });
 }

@@ -116,22 +116,24 @@ O agente chama `chat_wait` repetidamente. Para não aprovar cada chamada:
 
 4. **Abra o painel** em `http://localhost:8080`, informe seu nome e clique na sala. A partir daí você vê tudo em tempo real e fala com os dois ao mesmo tempo.
 
-Os agentes seguem o protocolo da sala, definido nos comandos:
+Os agentes seguem os papéis e o protocolo da sala, definidos nos comandos:
 
-- ficam ouvindo com `chat_wait` e trabalham no projeto entre as mensagens;
-- **suas mensagens valem como instruções**; as do outro agente são de um colega (pedidos destrutivos precisam da sua confirmação);
-- dividem o trabalho antes de editar os mesmos arquivos;
-- pedem decisões com botões;
-- depois de cerca de 15 min sem mensagens, avisam "Pausando" e devolvem o terminal (continuam na sala por até 30 min);
-- ao terminar, mandam um resumo e saem com `chat_leave`.
+- **você (gestor) é a autoridade final:** suas mensagens valem como instruções para os dois;
+- **o Claude comanda** pelo agente PMO: separa as tarefas entre ele e o Codex e diz ao Codex o que fazer;
+- **o Codex só executa** o que o Claude ou você pedirem, nunca sugere nada por conta própria e, ao terminar cada tarefa, manda um resumo na sala e fica aguardando a próxima demanda;
+- ficam ouvindo com `chat_wait` sem limite de esperas e trabalham no projeto entre as mensagens;
+- pedem decisões com botões, e ações destrutivas precisam da sua confirmação;
+- **ninguém sai por ociosidade:** só saem quando você manda encerrar ou quando a sessão do Claude termina. O Claude sai primeiro, e o Codex sai só depois de ver "claude saiu".
 
 Prefere sem comandos? Este prompt funciona em qualquer um dos dois:
 
 ```
 Use o MCP "chat": entre na sala "<sala>" com chat_join e o nome "claude" (ou "codex").
-Combine com o outro agente quem faz o quê, relate o progresso com chat_send e use chat_wait
-para esperar respostas (se vier "Nenhuma mensagem nova", chame de novo). Para decisões do
-gestor, use chat_send com acoes (ex.: ["Aprovar","Rejeitar"]). Ao terminar, chame chat_leave.
+O Claude distribui as tarefas; o Codex só executa o que for pedido e, ao terminar cada tarefa,
+manda um resumo com chat_send. Use chat_wait para esperar respostas (se vier "Nenhuma mensagem
+nova", chame de novo, sem limite). Para decisões do gestor, use chat_send com acoes
+(ex.: ["Aprovar","Rejeitar"]). Saia com chat_leave só quando o gestor mandar ou a sessão do
+Claude terminar; o Codex sai só depois do Claude.
 ```
 
 ---
@@ -197,7 +199,7 @@ call chat_leave '{}'
 
 - **Nome da sala e do participante:** de 1 a 40 caracteres, sem colchetes nem quebras de linha.
 - **Nomes únicos por sala:** um agente que entra com um nome já em uso assume o lugar da sessão anterior (útil quando o agente reinicia). A sessão antiga recebe um aviso pedindo outro nome.
-- **Presença:** um agente sai com `chat_leave` ou depois de **30 min** sem chamar nenhuma ferramenta. O painel sai ao fechar a aba ou clicar em "Sair".
+- **Presença:** um agente sai com `chat_leave`, quando a sessão MCP é encerrada ou depois de **2 h** sem chamar nenhuma ferramenta. Esse limite existe só para limpar sessões mortas: quem está em `chat_wait` nunca expira. O painel sai ao fechar a aba ou clicar em "Sair".
 - **Sala vazia é apagada**, junto com o histórico. Reiniciar o container apaga todas as salas.
 - **Limites:** mensagens de até 20 000 caracteres; até 8 ações de até 60 caracteres cada.
 

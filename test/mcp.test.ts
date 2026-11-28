@@ -24,6 +24,8 @@ describe("protocolo", () => {
     expect(r.result.capabilities.tools).toBeDefined();
     expect(r.result.serverInfo.name).toBe("agent-chat");
     expect(r.result.instructions).toContain("chat_wait");
+    expect(r.result.instructions).toContain("só depois do Claude");
+    expect(r.result.instructions).not.toContain("Ao terminar, chame chat_leave");
   });
 
   test("initialize sem versão usa 2025-06-18", async () => {

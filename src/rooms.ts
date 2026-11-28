@@ -56,7 +56,7 @@ export class RoomStore {
   private now: () => number;
 
   constructor(opts: { ttlMs?: number; now?: () => number } = {}) {
-    this.ttlMs = opts.ttlMs ?? 1_800_000;
+    this.ttlMs = opts.ttlMs ?? 7_200_000;
     this.now = opts.now ?? Date.now;
   }
 

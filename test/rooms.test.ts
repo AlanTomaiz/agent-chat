@@ -120,6 +120,18 @@ describe("presença", () => {
     expect(store.listRooms()[0].members).toEqual([{ name: "Quill", kind: "panel" }]);
   });
 
+  test("ttl padrão de agente é 2 h", () => {
+    let t = 0;
+    const s = new RoomStore({ now: () => t });
+    s.join("s1", "dev", "claude", "agent");
+    t += 7_199_999;
+    s.sweep();
+    expect(s.roomOf("s1")).toBe("dev");
+    t += 2;
+    s.sweep();
+    expect(s.roomOf("s1")).toBeUndefined();
+  });
+
   test("touch renova presença", () => {
     store.join("s1", "dev", "claude", "agent");
     clock += 1_000_000;

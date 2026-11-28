@@ -9,7 +9,8 @@ const INSTRUCTIONS = [
   "Chat compartilhado entre agentes (Claude Code, Codex) e o gestor humano.",
   "Fluxo: chat_join(sala, nome) uma vez; depois alterne chat_send para falar e chat_wait para esperar respostas.",
   "chat_wait bloqueia até chegar mensagem nova; se vier 'Nenhuma mensagem nova', chame de novo.",
-  "Use acoes em chat_send para oferecer botões de resposta ao gestor. Ao terminar, chame chat_leave.",
+  "Use acoes em chat_send para oferecer botões de resposta ao gestor.",
+  "Não saia por falta de mensagens: chame chat_leave só quando o gestor mandar ou a sessão do Claude terminar; o Codex sai só depois do Claude.",
 ].join("\n");
 
 const TOOLS = [

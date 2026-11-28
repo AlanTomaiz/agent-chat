@@ -84,7 +84,7 @@ export class RoomStore {
     r.members.add(memberId);
     const tookOver = this.dropDuplicate(memberId, roomName, memberName, kind);
     const history = r.messages.map(strip);
-    this.post(memberId, `${memberName} entrou${tookOver ? " (substituiu a sessão anterior)" : ""}`, undefined, true);
+    if (kind !== "panel") this.post(memberId, `${memberName} entrou${tookOver ? " (substituiu a sessão anterior)" : ""}`, undefined, true);
     this.emit({ type: "rooms" });
     return history;
   }
@@ -92,7 +92,7 @@ export class RoomStore {
   leave(memberId: string): void {
     const m = this.members.get(memberId);
     if (!m) return;
-    this.post(memberId, `${m.name} saiu`, undefined, true);
+    if (m.kind !== "panel") this.post(memberId, `${m.name} saiu`, undefined, true);
     this.remove(memberId);
     this.emit({ type: "rooms" });
   }

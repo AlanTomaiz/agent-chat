@@ -318,3 +318,27 @@ describe("avisos de hook", () => {
     expect(store.stopNotice("s1")?.release).toBe(false);
   });
 });
+
+describe("presença do gestor (panel)", () => {
+  test("join e leave de painel não geram mensagem; presença continua listada; agente inalterado", async () => {
+    const seen: string[] = [];
+    const rooms: number[] = [];
+    store.join("a", "dev", "claude", "agent");
+    store.onEvent((e) => {
+      if (e.type === "message") seen.push(e.message.text);
+      if (e.type === "rooms") rooms.push(1);
+    });
+    const history = store.join("p", "dev", "gestor", "panel");
+    expect(store.listRooms()[0].members.map((m) => m.name)).toEqual(["claude", "gestor"]);
+    expect(await store.wait("a", 50)).toEqual([]);
+    expect(store.stopNotice("a")).toMatchObject({ unread: 0 });
+    store.leave("p");
+    expect(store.listRooms()[0].members.map((m) => m.name)).toEqual(["claude"]);
+    expect(await store.wait("a", 50)).toEqual([]);
+    expect(seen).toEqual([]);
+    expect(rooms).toHaveLength(2);
+    expect(history.map((m) => m.text)).toEqual(["claude entrou"]);
+    store.leave("a");
+    expect(store.listRooms()).toEqual([]);
+  });
+});

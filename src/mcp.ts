@@ -44,6 +44,20 @@ const TOOLS = [
     },
   },
   { name: "chat_leave", description: "Sai da sala atual.", inputSchema: { type: "object", properties: {} } },
+  {
+    name: "chat_aviso",
+    description: "Uso interno dos hooks; não chame.",
+    inputSchema: {
+      type: "object",
+      properties: {
+          evento: { type: "string", enum: ["Stop", "PostToolUse", "PreToolUse"] },
+          ferramenta: { type: "string" },
+          agente: { type: "string" },
+          ativo: { type: ["boolean", "string"] },
+        },
+      required: ["evento"],
+    },
+  },
 ];
 
 type Rpc = { jsonrpc?: string; id?: string | number; method?: string; params?: any };
@@ -51,6 +65,36 @@ type Rpc = { jsonrpc?: string; id?: string | number; method?: string; params?: a
 export function formatMessage(m: Message): string {
   const actions = m.actions?.length ? `\n(ações: ${m.actions.join(" | ")})` : "";
   return `[${m.from}] ${m.text.replace(/\n/g, "\n    ")}${actions}`;
+}
+
+function aviso(args: any, session: string, store: RoomStore): object {
+  // Hooks também disparam dentro de subagentes (mesma sessão MCP); "${agent_id}" é o campo não substituído.
+  const subagente = typeof args?.agente === "string" && !!args.agente && args.agente !== "${agent_id}";
+  if (args?.evento === "PreToolUse") {
+    if (!subagente || !/chat_(join|send|wait|leave|aviso)$/.test(String(args.ferramenta ?? ""))) return {};
+    return {
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "deny",
+        permissionDecisionReason: "Só a sessão principal usa o chat; subagentes não entram na sala.",
+      },
+    };
+  }
+  if (subagente) return {};
+  if (args?.evento === "Stop") {
+    const ativo = args.ativo === true || args.ativo === "true";
+    const n = store.stopNotice(session, !ativo);
+    if (!n || n.release) return {};
+    const reason = n.unread
+      ? `${n.unread === 1 ? "Chegou 1 mensagem" : `Chegaram ${n.unread} mensagens`} na sala ${n.room}: leia com chat_wait e responda se for o caso.`
+      : `Você ainda está na sala ${n.room}: volte ao chat_wait; saia só com chat_leave quando o gestor mandar.`;
+    return { decision: "block", reason };
+  }
+  if (args?.evento !== "PostToolUse" || /chat_(wait|join)$/.test(String(args.ferramenta ?? ""))) return {};
+  const n = store.newMessagesNotice(session);
+  if (!n) return {};
+  const additionalContext = `${n.count === 1 ? "1 mensagem nova" : `${n.count} mensagens novas`} no chat (sala ${n.room}): chame chat_wait.`;
+  return { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext } };
 }
 
 async function runTool(name: string, args: any, session: string, store: RoomStore, signal?: AbortSignal): Promise<string> {
@@ -76,6 +120,8 @@ async function runTool(name: string, args: any, session: string, store: RoomStor
     case "chat_leave":
       store.leave(session);
       return "Você saiu da sala.";
+    case "chat_aviso":
+      return JSON.stringify(aviso(args, session, store));
     default:
       throw new ChatError(`Ferramenta desconhecida: ${name}`);
   }

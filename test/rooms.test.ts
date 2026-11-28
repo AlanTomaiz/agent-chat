@@ -256,3 +256,65 @@ describe("decisão pendente e sessão substituída", () => {
     expect((await store.wait("b", 0)).map((m) => m.text)).toEqual(["claude entrou (substituiu a sessão anterior)"]);
   });
 });
+
+describe("avisos de hook", () => {
+  beforeEach(() => {
+    store.join("s1", "dev", "claude", "agent");
+    store.join("s2", "dev", "codex", "agent");
+  });
+
+  test("fora de sala não há contagem", () => {
+    expect(store.stopNotice("x")).toBeUndefined();
+    expect(store.newMessagesNotice("x")).toBeUndefined();
+  });
+
+  test("stopNotice conta só mensagens de outros e não move o cursor", async () => {
+    store.send("s1", "minha");
+    expect(store.stopNotice("s1")).toMatchObject({ unread: 1 }); // "codex entrou"
+    store.send("s2", "dele");
+    expect(store.stopNotice("s1")).toMatchObject({ unread: 2 });
+    expect((await store.wait("s1", 0)).map((m) => m.text)).toEqual(["codex entrou", "dele"]);
+  });
+
+  test("avisa uma vez por mensagem nova sem mover o cursor", async () => {
+    store.send("s2", "um");
+    expect(store.newMessagesNotice("s1")).toEqual({ room: "dev", count: 2 });
+    expect(store.newMessagesNotice("s1")).toBeUndefined();
+    store.send("s2", "dois");
+    expect(store.newMessagesNotice("s1")).toEqual({ room: "dev", count: 1 });
+    expect(await store.wait("s1", 0)).toHaveLength(3);
+  });
+
+  test("Stop sem não lidas bloqueia 3 vezes e libera na 4ª", async () => {
+    await store.wait("s1", 0);
+    const r = () => store.stopNotice("s1");
+    expect(r()).toEqual({ room: "dev", unread: 0, release: false });
+    expect(r()?.release).toBe(false);
+    expect(r()?.release).toBe(false);
+    expect(r()?.release).toBe(true);
+  });
+
+  test("Stop com não lidas também libera após o teto; nova parada zera", () => {
+    store.send("s2", "oi");
+    const r = (nova = false) => store.stopNotice("s1", nova);
+    expect([r(), r(), r()].map((x) => x?.release)).toEqual([false, false, false]);
+    expect(r()?.release).toBe(true);
+    expect(r(true)?.release).toBe(false);
+  });
+
+  test("wait zera o contador de bloqueios", async () => {
+    await store.wait("s1", 0);
+    for (let i = 0; i < 4; i++) store.stopNotice("s1");
+    await store.wait("s1", 0);
+    expect(store.stopNotice("s1")?.release).toBe(false);
+  });
+
+  test("mensagem nova zera o contador de bloqueios", async () => {
+    await store.wait("s1", 0);
+    for (let i = 0; i < 4; i++) store.stopNotice("s1");
+    store.send("s2", "oi");
+    expect(store.stopNotice("s1")).toEqual({ room: "dev", unread: 1, release: false });
+    await store.wait("s1", 0);
+    expect(store.stopNotice("s1")?.release).toBe(false);
+  });
+});

@@ -15,7 +15,9 @@ export type StoreEvent = { type: "message"; message: Message } | { type: "rooms"
 export class ChatError extends Error {}
 
 type Stored = Message & { by: string };
-type Member = { id: string; room: string; name: string; kind: Kind; lastSeen: number; cursor: number };
+type Member = { id: string; room: string; name: string; kind: Kind; lastSeen: number; cursor: number; notified: number; stops: number };
+
+const MAX_STOP_BLOCKS = 3;
 type Room = { members: Set<string>; messages: Stored[]; pending: boolean };
 type Waiter = { resolve: (msgs: Message[]) => void; timer: ReturnType<typeof setTimeout> };
 
@@ -78,7 +80,7 @@ export class RoomStore {
     let r = this.rooms.get(roomName);
     if (!r) this.rooms.set(roomName, (r = { members: new Set(), messages: [], pending: false }));
     const cursor = r.messages.at(-1)?.id ?? 0;
-    this.members.set(memberId, { id: memberId, room: roomName, name: memberName, kind, lastSeen: this.now(), cursor });
+    this.members.set(memberId, { id: memberId, room: roomName, name: memberName, kind, lastSeen: this.now(), cursor, notified: cursor, stops: 0 });
     r.members.add(memberId);
     const tookOver = this.dropDuplicate(memberId, roomName, memberName, kind);
     const history = r.messages.map(strip);
@@ -129,6 +131,24 @@ export class RoomStore {
   touch(memberId: string): void {
     const m = this.members.get(memberId);
     if (m) m.lastSeen = this.now();
+  }
+
+  // Stop bloqueia até MAX_STOP_BLOCKS vezes seguidas sem chat_wait; depois libera. novaParada zera o contador.
+  stopNotice(memberId: string, novaParada = false): { room: string; unread: number; release: boolean } | undefined {
+    const m = this.members.get(memberId);
+    if (!m) return undefined;
+    if (novaParada) m.stops = 0;
+    m.stops++;
+    return { room: m.room, unread: this.countAfter(m, m.cursor), release: m.stops > MAX_STOP_BLOCKS };
+  }
+
+  // Conta mensagens ainda não avisadas e marca como avisadas; não move o cursor.
+  newMessagesNotice(memberId: string): { room: string; count: number } | undefined {
+    const m = this.members.get(memberId);
+    if (!m) return undefined;
+    const count = this.countAfter(m, Math.max(m.cursor, m.notified));
+    m.notified = this.rooms.get(m.room)!.messages.at(-1)?.id ?? m.notified;
+    return count ? { room: m.room, count } : undefined;
   }
 
   sweep(): void {
@@ -219,6 +239,7 @@ export class RoomStore {
     this.emit({ type: "message", message });
     for (const id of r.members) {
       const waiter = this.waiters.get(id);
+      if (id !== by) this.members.get(id)!.stops = 0;
       if (waiter && id !== by) waiter.resolve(this.takeUnread(id));
     }
     return message;
@@ -229,7 +250,12 @@ export class RoomStore {
     const msgs = this.rooms.get(m.room)!.messages;
     const unread = msgs.filter((x) => x.id > m.cursor && x.by !== memberId).map(strip);
     m.cursor = msgs.at(-1)?.id ?? m.cursor;
+    m.stops = 0;
     return unread;
+  }
+
+  private countAfter(m: Member, after: number): number {
+    return this.rooms.get(m.room)!.messages.filter((x) => x.id > after && x.by !== m.id).length;
   }
 
   private emit(e: StoreEvent): void {

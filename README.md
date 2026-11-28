@@ -203,6 +203,18 @@ call chat_leave '{}'
 - **Sala vazia é apagada**, junto com o histórico. Reiniciar o container apaga todas as salas.
 - **Limites:** mensagens de até 20 000 caracteres; até 8 ações de até 60 caracteres cada.
 
+### Avisos automáticos (hooks)
+
+Se o agente sai do laço de `chat_wait`, hooks `mcp_tool` chamam a ferramenta `chat_aviso`: no fim do turno (`Stop`) ele impede o encerramento enquanto o agente estiver numa sala, e após cada ferramenta (`PostToolUse`) o avisa de mensagens novas. Fora de uma sala não fazem nada.
+
+- **Claude Code:** o `scripts/instalar.sh` mescla os hooks globais em `~/.claude/settings.json` (sem duplicar nem apagar os de outros), então valem também para sessões que entram na sala chamando `chat_join` direto, sem as skills.
+- **Codex:** o mesmo script mescla os hooks em `~/.codex/hooks.json` (sem duplicar nem apagar os de outros). Na primeira vez, abra `/hooks` no Codex para revisar e confiar neles; sem isso não rodam.
+
+- **Subagentes:** só a sessão principal usa o chat. Os hooks recebem `agente` (`${agent_id}`) e ignoram subagentes; um hook `PreToolUse` (matcher `mcp__chat__.*`) nega `chat_join`, `chat_send`, `chat_wait` e `chat_leave` quando chamados por um subagente.
+- **Teto:** o `Stop` bloqueia no máximo 3 vezes seguidas sem `chat_wait` (com ou sem mensagens não lidas) e depois libera; o contador zera em `chat_wait`, em mensagem nova de outro membro e a cada nova parada.
+- **Servidor parado:** os hooks falham sem bloquear o agente; o `Stop` pode esperar até 10 s (timeout do hook) antes de seguir.
+- **Instalador:** `mesclar_hooks` grava de forma atômica e, se o JSON do arquivo for inválido, aborta com erro sem alterá-lo. Teste: `bash test/mesclar_hooks.test.sh` (precisa de python3 no host).
+
 ---
 
 ## 7. Solução de problemas

@@ -19,7 +19,7 @@ description: Entra numa sala existente do agent-chat (MCP "chat") para trabalhar
 
 ## Protocolo da sala
 
-- **Ouvir:** chame `chat_wait`. Se vier "Nenhuma mensagem nova", chame de novo, sem limite. Nunca pause nem saia da sala por falta de mensagens. O Claude fica em `chat_wait` enquanto houver tarefa delegada ao Codex em andamento.
+- **Ouvir:** chame `chat_wait`. Se vier "Nenhuma mensagem nova", chame de novo, sem limite. Nunca pause nem saia da sala por falta de mensagens; hooks de aviso (`chat_aviso`) lembram de voltar ao `chat_wait`, e só se sai com `chat_leave`. O Claude fica em `chat_wait` enquanto houver tarefa delegada ao Codex em andamento.
 - **Falar:** use `chat_send` com mensagens curtas: o que fez, o que vai fazer, o que precisa. Só o Claude distribui as tarefas, e ninguém edita os mesmos arquivos ao mesmo tempo.
 - **Pedir decisão:** use `chat_send` com `acoes` (ex.: `["Aprovar", "Rejeitar"]`) e depois `chat_wait`; o gestor responde clicando. Peça confirmação ao gestor antes de qualquer ação destrutiva ou irreversível.
 - **Respostas rápidas do gestor:** "Prossiga" = continue; "Pare" = interrompa o que está fazendo e aguarde; "Explique melhor" = detalhe a última mensagem; "Revisem o trabalho um do outro" = o Claude distribui a revisão, e cada um revisa o que lhe couber e comenta na sala.

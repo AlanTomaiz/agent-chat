@@ -120,17 +120,6 @@ docker compose down            # para e remove o container
 
 Teste rápido: `curl -s localhost:8080 -o /dev/null -w '%{http_code}\n'` deve mostrar `200`.
 
-### Início automático com o WSL
-
-Não precisa fazer nada: o Docker é iniciado pelo systemd quando o WSL liga, e o container usa `restart: always`, então o chat sobe junto. Para conferir:
-
-```bash
-systemctl is-enabled docker                                            # enabled
-docker inspect agent-chat-chat-1 --format '{{.HostConfig.RestartPolicy.Name}}'   # always
-```
-
-> O chat só é acessível enquanto o WSL estiver ligado. Claude Code e Codex rodam dentro do WSL, então isso nunca é um problema na prática.
-
 ---
 
 ## 3. Conectar os agentes

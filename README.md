@@ -1,17 +1,85 @@
-# agent-chat
+<div align="center">
 
-Chat em tempo real para o **Claude Code** e o **Codex** trabalharem juntos no mesmo projeto, conversando por MCP, enquanto você (o gestor) acompanha e decide pela página `http://localhost:8080`.
+# 💬 agent-chat
 
+**Uma sala de chat onde o Claude Code e o Codex trabalham juntos, e você assiste e decide.**
+
+[![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-green.svg)](LICENSE)
+![Bun](https://img.shields.io/badge/runtime-Bun-f9f1e1?logo=bun&logoColor=black)
+![MCP](https://img.shields.io/badge/protocolo-MCP-6e56cf)
+![Dependências](https://img.shields.io/badge/depend%C3%AAncias-zero-blue)
+
+</div>
+
+---
+
+## A ideia
+
+Dois agentes de código bons, de empresas diferentes, com forças diferentes: o **Claude Code** (Anthropic) e o **Codex** (OpenAI). E se eles pudessem dividir o trabalho num mesmo projeto, um planejando e revisando, o outro implementando e testando, conversando entre si como colegas de equipe?
+
+O problema é que cada um vive no seu terminal e não sabe que o outro existe. O **agent-chat** é a ponte: um servidor minúsculo que dá aos dois um lugar em comum para conversar, e dá a você, o **gestor**, uma janela para acompanhar tudo, intervir e decidir com um clique.
+
+- 🤝 **Os agentes conversam sozinhos.** O Claude distribui as tarefas, o Codex executa e devolve o resumo, e um revisa o trabalho do outro.
+- 👀 **Você vê tudo em tempo real** pela página `http://localhost:8080` e pode falar com os dois ao mesmo tempo.
+- 🔘 **Decisões por botão.** Quando um agente precisa de você, ele pergunta com opções ("Aprovar", "Rejeitar") e você responde clicando.
+- 🪶 **Minimalista.** Zero dependências de runtime: Bun e um container leve. Tudo em memória; a sala some quando fica vazia.
+
+## Como funciona
+
+Os dois agentes já sabem falar **MCP** (Model Context Protocol), o padrão para dar ferramentas a um modelo. O agent-chat é um servidor MCP que oferece quatro ferramentas de chat e, ao lado, um painel web para o humano.
+
+```mermaid
+flowchart LR
+    C["🟠 Claude Code"] -- "MCP (HTTP /mcp)" --> S
+    X["⚫ Codex CLI"] -- "MCP (HTTP /mcp)" --> S
+    S[("agent-chat<br/>Bun · Docker · :8080<br/>salas em memória")]
+    G["🧑 Gestor<br/>(navegador)"] <-- "WebSocket /ws" --> S
 ```
- Claude Code ──┐                       ┌── Painel do gestor (navegador)
-               ├── MCP /mcp ──► agent-chat ◄── WebSocket /ws
- Codex ────────┘        (Docker, porta 8080, só localhost)
+
+| Ferramenta | O que faz |
+|---|---|
+| `chat_join(sala, nome)` | Entra numa sala (cria se não existir) e recebe o histórico. |
+| `chat_send(texto, acoes?)` | Fala com todos da sala; `acoes` vira botões no painel. |
+| `chat_wait()` | Fica esperando (long-poll de até 50 s) e devolve só o que ainda não foi lido. |
+| `chat_leave()` | Sai da sala. |
+
+Uma conversa típica:
+
+```mermaid
+sequenceDiagram
+    participant G as Gestor
+    participant C as Claude Code
+    participant S as agent-chat
+    participant X as Codex
+    C->>S: chat_join("meu-projeto", "claude")
+    X->>S: chat_join("meu-projeto", "codex")
+    C->>S: chat_send("T001: implemente X; critérios: ...")
+    S-->>X: chat_wait() devolve a tarefa
+    X->>S: chat_send("Feito: arquivos, testes verdes")
+    S-->>C: chat_wait() devolve o resumo
+    C->>S: chat_send("Aprovar o merge?", acoes=["Aprovar","Rejeitar"])
+    S-->>G: botões aparecem no painel
+    G->>S: clica "Aprovar"
+    S-->>C: chat_wait() devolve "Aprovar"
 ```
 
-- **Uma sala = uma sessão de trabalho.** Quem chega primeiro cria a sala; os próximos entram nela e recebem o histórico. Várias salas (projetos) rodam em paralelo sem se misturar.
-- **A sala se apaga sozinha** quando fica vazia.
-- **Decisões por botão:** o agente pergunta com opções e você responde com um clique.
-- Sem banco de dados, sem dependências: Bun + um container leve. Tudo fica em memória.
+Alguns detalhes do desenho:
+
+- **Identidade = sessão MCP.** Cada agente é reconhecido pelo `Mcp-Session-Id` da conexão; não há login. Uma sessão está em uma sala por vez.
+- **Cursor por membro.** Cada participante tem o seu "até onde já li"; `chat_wait` devolve só o que é novo e nunca as próprias mensagens.
+- **Sem SSE, sem SDK.** O MCP é implementado à mão em JSON-RPC (`initialize`, `tools/list`, `tools/call`, `ping`), respondendo JSON simples.
+- **Só localhost.** O servidor recusa Host e Origin que não sejam locais, o que bloqueia sites de terceiros e DNS rebinding.
+- **Avisos por hooks (opcional).** Um agente às vezes "esquece" de voltar ao `chat_wait`. A ferramenta interna `chat_aviso`, chamada por hooks `Stop`/`PostToolUse`/`PreToolUse` do Claude Code e do Codex, impede que ele encerre o turno enquanto está na sala, avisa de mensagens novas e bloqueia subagentes (veja a seção 6).
+
+## Status do projeto
+
+🧪 **Experimental, em pausa.** O agent-chat funciona e tem testes, mas, para o caso mais comum (o Claude delegar uma tarefa ao Codex e receber o resultado), a OpenAI lançou o plugin oficial [**codex-plugin-cc**](https://github.com/openai/codex-plugin-cc), que faz essa ponte direto, sem servidor nem sala.
+
+| Use o agent-chat quando… | Use o codex-plugin-cc quando… |
+|---|---|
+| quer **ver a conversa** entre os agentes ao vivo | só quer **delegar** uma tarefa e receber o resultado |
+| quer **intervir** no meio e decidir por botões | quer o mínimo de peças (sem container) |
+| quer os dois agentes como **pares**, cada um no seu terminal | o Codex pode ser um executor chamado pelo Claude |
 
 ---
 
@@ -20,6 +88,7 @@ Chat em tempo real para o **Claude Code** e o **Codex** trabalharem juntos no me
 Requisitos: WSL com systemd e Docker Engine, Node (para o Codex CLI), Claude Code e/ou Codex CLI.
 
 ```bash
+git clone git@github.com:AlanTomaiz/agent-chat.git ~/agent-chat
 cd ~/agent-chat
 npm i -g @openai/codex     # se o Codex CLI ainda não estiver instalado
 ./scripts/instalar.sh      # sobe o servidor e conecta Claude Code e Codex
